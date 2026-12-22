@@ -15,6 +15,8 @@ const ROLE_LABELS: Record<UserRole, string> = {
 const NAV_ITEMS: Array<{ href: string; label: string; roles: readonly UserRole[] }> = [
   { href: '/predictor', label: 'Forward Deal Predictor', roles: ['OWNER', 'APPRAISER'] },
   { href: '/vehicles', label: 'Inventori', roles: USER_ROLES },
+  { href: '/settings/users', label: 'Pengguna', roles: ['OWNER'] },
+  { href: '/account', label: 'Akun Saya', roles: USER_ROLES },
 ];
 
 async function getSessionUser(): Promise<AuthenticatedUser | null> {
