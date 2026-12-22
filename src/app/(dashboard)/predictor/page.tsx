@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { ForwardDealPredictor } from '@/components/predictor/ForwardDealPredictor';
+import { ReverseAppraisalCard } from '@/components/predictor/ReverseAppraisalCard';
 
 export const metadata: Metadata = {
   title: 'Forward Deal Predictor — AutoPrice Pro',
@@ -8,5 +9,10 @@ export const metadata: Metadata = {
 };
 
 export default function PredictorPage() {
-  return <ForwardDealPredictor />;
+  return (
+    <>
+      <ForwardDealPredictor />
+      <ReverseAppraisalCard />
+    </>
+  );
 }

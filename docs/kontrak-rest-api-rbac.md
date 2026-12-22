@@ -23,6 +23,8 @@ Error:
 | `POST` | `/api/v1/vehicles/[id]/pricing/calculate` | `OWNER`, `ADMIN_OPS` | Hitung & simpan snapshot 4 lapis harga (`force_override` khusus `OWNER`). |
 | `GET` | `/api/v1/vehicles/[id]/pricing/current` | Semua | **Field masking:** `SALES` hanya menerima `listing_price` & `min_autonomous_nego_price`. |
 | `POST` | `/api/v1/vehicles/[id]/simulate-payment` | Semua | Simulasi Cash, Kredit Konvensional, Syariah (`owner_profit_summary` khusus `OWNER`). |
+| `GET` | `/api/v1/negotiations` | `SALES`, `OWNER` | Daftar negosiasi (`?status=`). `SALES` hanya miliknya tanpa snapshot `target_net`/`hard_floor`. |
+| `GET`/`PUT` | `/api/v1/settings/showroom` | `GET`: `OWNER`, `APPRAISER`, `ADMIN_OPS`; `PUT`: `OWNER` | Konfigurasi showroom. `ppn_rate` diturunkan otomatis dari `is_pkp` (guardrail #8). Perubahan dicatat di `audit_logs`. |
 | `POST` | `/api/v1/negotiations` | `SALES`, `OWNER` | `>= target_net_price` → `AUTO_APPROVED` (201); `<` → `PENDING` (202). |
 | `POST` | `/api/v1/negotiations/[id]/decision` | `OWNER` | Wajib header `Idempotency-Key`. Approve/reject diskon. |
 | `GET` | `/api/v1/transactions` | `SALES`, `ADMIN_OPS`, `OWNER` | Daftar transaksi (`?status=`). `SALES` hanya transaksi miliknya, tanpa HPP/refund/komisi/laba. |
