@@ -1,0 +1,9 @@
+{
+  "regions": ["sin1"],
+  "crons": [
+    {
+      "path": "/api/cron/daily-ticker",
+      "schedule": "0 17 * * *"
+    }
+  ]
+}
