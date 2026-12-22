@@ -179,7 +179,7 @@ export function predictForwardDeal(
     dpPct: 20,
     annualFlatRatePct: 8.5,
     adminFee: 2500000,
-    insuranceFee: 0,
+    insuranceRatePct: 0,
     dealerRefundFixed: 0,
     dealerRefundPct: 0,
     maxOtrDiscountPct: 0,
@@ -187,9 +187,10 @@ export function predictForwardDeal(
     agingBonus: 0,
   };
 
+  // docs §4: skenario kredit memakai harga cash = Harga Iklan Optimal.
   const financingDetail = calculateConventionalFinancing({
     ...creditParams,
-    cashPrice: optimalScenario.netPrice,
+    cashPrice: optimalScenario.listingPrice,
     totalHpp: hppBreakdown.totalHpp,
     isPkp: input.isPkp,
     roundingStepAmount,

@@ -4,6 +4,7 @@ import { requireRole } from '@/lib/auth/guard';
 import {
   calculateFourLayerPricing,
   calculateTotalHpp,
+  toDecimal,
 } from '@/lib/pricing/engine';
 import { createClient } from '@/lib/supabase/server';
 import { calculatePricingSchema } from '@/lib/validations/vehicles';
@@ -18,10 +19,18 @@ export async function POST(
     const rawBody = await request.json();
     const parsed = calculatePricingSchema.parse(rawBody);
 
-    if (parsed.force_override && user.role !== 'OWNER') {
+    const hasMarginOverride =
+      parsed.force_override ||
+      parsed.target_margin_pct !== undefined ||
+      parsed.negotiation_buffer_pct !== undefined ||
+      parsed.clearance_margin_pct !== undefined;
+
+    // PRD: ADMIN_OPS tidak boleh mengubah aturan margin. Hanya OWNER yang boleh
+    // memakai margin/buffer di luar konfigurasi showroom.
+    if (hasMarginOverride && user.role !== 'OWNER') {
       return apiError(
         'FORBIDDEN_FIELD_ACCESS',
-        'Hanya OWNER yang diizinkan melakukan force_override margin.',
+        'Hanya OWNER yang diizinkan mengubah margin atau melakukan force_override.',
         403
       );
     }
@@ -46,32 +55,45 @@ export async function POST(
       );
     }
 
-    const { data: config } = await supabase
+    const { data: config, error: configError } = await supabase
       .from('showroom_configs')
       .select(
         'is_pkp, target_margin_pct, negotiation_buffer_pct, clearance_margin_pct, rounding_step_amount'
       )
-      .order('updated_at', { ascending: false })
       .limit(1)
       .maybeSingle();
 
-    const isPkp = parsed.is_pkp ?? config?.is_pkp ?? false;
+    if (configError) {
+      throw configError;
+    }
+
+    if (!config) {
+      return apiError(
+        'RESOURCE_NOT_FOUND',
+        'Konfigurasi showroom belum diisi. Hubungi OWNER untuk mengatur konfigurasi.',
+        404
+      );
+    }
+
+    // Guardrail #8: PPN selalu mengikuti status PKP di showroom_configs.
+    const isPkp = Boolean(config.is_pkp);
     const targetMarginPct =
-      parsed.target_margin_pct ??
-      (config ? String(config.target_margin_pct) : '5');
+      parsed.target_margin_pct ?? String(config.target_margin_pct);
     const negotiationBufferPct =
-      parsed.negotiation_buffer_pct ??
-      (config ? String(config.negotiation_buffer_pct) : '3.5');
+      parsed.negotiation_buffer_pct ?? String(config.negotiation_buffer_pct);
     const clearanceMarginPct =
-      parsed.clearance_margin_pct ??
-      (config ? String(config.clearance_margin_pct) : '1');
-    const roundingStepAmount = config
-      ? String(config.rounding_step_amount)
-      : '500000';
+      parsed.clearance_margin_pct ?? String(config.clearance_margin_pct);
+    const roundingStepAmount = String(config.rounding_step_amount);
+
+    // Biaya kategori OTHER digabung ke rekondisi agar total HPP snapshot
+    // sama dengan live_total_hpp di v_vehicle_live_hpp.
+    const reconditioningIncludingOther = toDecimal(
+      String(liveHpp.actual_recond_cost)
+    ).plus(toDecimal(String(liveHpp.actual_other_cost ?? '0')));
 
     const hppBreakdown = calculateTotalHpp({
       acquisitionCost: String(liveHpp.acquisition_cost),
-      reconditioningCost: String(liveHpp.actual_recond_cost),
+      reconditioningCost: reconditioningIncludingOther,
       taxDocCost: String(liveHpp.actual_tax_doc_cost),
       brokerCommissionCost: String(liveHpp.actual_broker_fee),
       stockAgeDays: liveHpp.stock_age_days,
@@ -98,13 +120,8 @@ export async function POST(
       );
     }
 
-    // Nonaktifkan snapshot aktif sebelumnya sebelum menyimpan snapshot baru
-    await supabase
-      .from('pricing_snapshots')
-      .update({ is_current: false })
-      .eq('vehicle_id', id)
-      .eq('is_current', true);
-
+    // Snapshot lama dinonaktifkan secara atomik oleh trigger
+    // trg_pricing_snapshots_rotate_current (migrasi 004).
     const { data: inserted, error: insertError } = await supabase
       .from('pricing_snapshots')
       .insert({

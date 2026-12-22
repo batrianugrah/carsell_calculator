@@ -12,15 +12,20 @@ const nonNegativeAmountSchema = numericStringSchema.refine(
   { message: 'Nominal tidak boleh bernilai negatif.' }
 );
 
+const percentSchema = nonNegativeAmountSchema.refine(
+  (val) => Number.parseFloat(val) <= 100,
+  { message: 'Persentase maksimal 100.' }
+);
+
 export const conventionalCreditInputSchema = z.object({
   tenor_months: z.coerce.number().int().min(6).max(84).default(48),
-  dp_pct: nonNegativeAmountSchema.default('20'),
-  annual_flat_rate_pct: nonNegativeAmountSchema.default('8.5'),
+  dp_pct: percentSchema.default('20'),
+  annual_flat_rate_pct: percentSchema.default('8.5'),
   admin_fee: nonNegativeAmountSchema.default('2500000'),
-  insurance_fee: nonNegativeAmountSchema.default('4000000'),
+  insurance_rate_pct: percentSchema.default('2.5'),
   dealer_refund_fixed: nonNegativeAmountSchema.default('2000000'),
-  dealer_refund_pct: nonNegativeAmountSchema.default('5'),
-  max_otr_discount_pct: nonNegativeAmountSchema.default('50'),
+  dealer_refund_pct: percentSchema.default('5'),
+  max_otr_discount_pct: percentSchema.default('50'),
   sales_commission: nonNegativeAmountSchema.default('1000000'),
   aging_bonus: nonNegativeAmountSchema.default('0'),
 });
@@ -38,11 +43,13 @@ export const predictProfitSchema = z.object({
   daily_holding_rate: nonNegativeAmountSchema.optional(),
   market_listing_ref: nonNegativeAmountSchema,
   is_pkp: z.boolean().optional(),
-  fast_sell_margin_pct: nonNegativeAmountSchema.default('3.5'),
-  optimal_margin_pct: nonNegativeAmountSchema.default('5'),
-  high_margin_pct: nonNegativeAmountSchema.default('7.5'),
-  negotiation_buffer_pct: nonNegativeAmountSchema.default('3.5'),
-  rounding_step_amount: nonNegativeAmountSchema.default('500000'),
+  fast_sell_margin_pct: percentSchema.default('3.5'),
+  optimal_margin_pct: percentSchema.default('5'),
+  high_margin_pct: percentSchema.default('7.5'),
+  negotiation_buffer_pct: percentSchema.default('3.5'),
+  rounding_step_amount: nonNegativeAmountSchema
+    .refine((val) => Number.parseFloat(val) > 0, { message: 'Kelipatan pembulatan harus > 0.' })
+    .default('500000'),
   conventional_credit: conventionalCreditInputSchema.optional(),
   save_simulation: z.boolean().default(false),
 });

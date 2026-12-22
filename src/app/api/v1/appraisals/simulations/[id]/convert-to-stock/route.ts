@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { NextRequest } from 'next/server';
 import { apiError, apiSuccess, handleRouteError } from '@/lib/api/response';
 import { requireRole } from '@/lib/auth/guard';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 import { convertSimulationToStockSchema } from '@/lib/validations/appraisals';
 
@@ -88,13 +89,28 @@ export async function POST(
       throw insertError;
     }
 
-    const { error: updateError } = await supabase
+    // RLS pre_purchase_simulations tidak mengizinkan ADMIN_OPS UPDATE, sehingga
+    // update via client sesi akan "berhasil" dengan 0 baris. Klaim dilakukan via
+    // admin client (role sudah diverifikasi requireRole) dan hanya bila belum dikonversi.
+    const adminDb = createAdminClient();
+    const { data: claimed, error: updateError } = await adminDb
       .from('pre_purchase_simulations')
       .update({ converted_vehicle_id: vehicle.id })
-      .eq('id', simulation.id);
+      .eq('id', simulation.id)
+      .is('converted_vehicle_id', null)
+      .select('id');
 
-    if (updateError) {
-      throw updateError;
+    if (updateError || !claimed || claimed.length === 0) {
+      // Batalkan unit DRAFT agar tidak ada stok ganda.
+      await adminDb.from('vehicles').delete().eq('id', vehicle.id);
+      if (updateError) {
+        throw updateError;
+      }
+      return apiError(
+        'VEHICLE_ALREADY_LOCKED',
+        'Simulasi ini sudah dikonversi oleh pengguna lain.',
+        409
+      );
     }
 
     return apiSuccess(

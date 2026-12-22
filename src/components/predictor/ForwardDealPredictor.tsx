@@ -138,7 +138,7 @@ export function ForwardDealPredictor() {
           dpPct: sanitizeNumericInput(dpPct),
           annualFlatRatePct: sanitizeNumericInput(flatRatePct),
           adminFee: '2500000',
-          insuranceFee: '4000000',
+          insuranceRatePct: '2.5',
           dealerRefundFixed: sanitizeNumericInput(refundFixed),
           dealerRefundPct: sanitizeNumericInput(refundPct),
           maxOtrDiscountPct: sanitizeNumericInput(maxOtrDiscountPct),

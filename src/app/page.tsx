@@ -5,7 +5,7 @@ export default function HomePage() {
     <main className="flex min-h-screen flex-col items-center justify-center bg-slate-50 px-6 text-center">
       <div className="max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
         <p className="text-xs font-semibold uppercase tracking-widest text-emerald-600">
-          Fase 3 — Inventori & RBAC Masking
+          Sistem Harga Dinamis Showroom
         </p>
         <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900">
           AutoPrice Pro
@@ -15,6 +15,12 @@ export default function HomePage() {
           Forward Deal Predictor, inventori harga 4 lapis, dan simulator Cash / Konvensional / Syariah.
         </p>
         <div className="mt-6 flex flex-col gap-2.5">
+          <Link
+            href="/login"
+            className="inline-flex w-full items-center justify-center rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700"
+          >
+            Masuk
+          </Link>
           <Link
             href="/predictor"
             className="inline-flex w-full items-center justify-center rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800"

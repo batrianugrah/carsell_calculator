@@ -1,3 +1,4 @@
+import Decimal from 'decimal.js';
 import { NextRequest } from 'next/server';
 import { apiError, apiSuccess, handleRouteError } from '@/lib/api/response';
 import { requireRole } from '@/lib/auth/guard';
@@ -53,8 +54,9 @@ export async function POST(
       );
     }
 
+    // Harga yang ditawarkan ke pelanggan default = harga iklan (listing_price).
     const cashPrice = toDecimal(
-      parsed.deal_price ?? String(snapshot.target_net_price)
+      parsed.deal_price ?? String(snapshot.listing_price)
     );
     const totalHpp = toDecimal(String(snapshot.total_hpp));
     const isPkp = Boolean(snapshot.is_pkp);
@@ -68,7 +70,7 @@ export async function POST(
       dpPct: parsed.conventional_dp_pct,
       annualFlatRatePct: parsed.conventional_flat_rate_pct,
       adminFee: parsed.conventional_admin_fee,
-      insuranceFee: parsed.conventional_insurance_fee,
+      insuranceRatePct: parsed.conventional_insurance_rate_pct,
       dealerRefundFixed: parsed.conventional_dealer_refund_fixed,
       dealerRefundPct: parsed.conventional_dealer_refund_pct,
       maxOtrDiscountPct: parsed.conventional_max_otr_discount_pct,
@@ -84,12 +86,14 @@ export async function POST(
       dpPct: parsed.syariah_dp_pct,
       annualEquivalentMarginPct: parsed.syariah_equiv_margin_pct,
       adminFee: parsed.syariah_admin_fee,
-      takafulFee: parsed.syariah_takaful_fee,
+      takafulRatePct: parsed.syariah_takaful_rate_pct,
       salesCommission: parsed.sales_commission,
       agingBonus: parsed.aging_bonus,
     });
 
-    const cashPpnAmount = cashPrice.mul(ppnRate);
+    const cashPpnAmount = cashPrice
+      .mul(ppnRate)
+      .toDecimalPlaces(0, Decimal.ROUND_HALF_UP);
     const cashNetProfit = cashPrice
       .minus(cashPpnAmount)
       .minus(totalHpp)
@@ -112,6 +116,7 @@ export async function POST(
           dp_amount: conventional.dpAmount.toFixed(2),
           principal_loan: conventional.principalLoan.toFixed(2),
           monthly_installment: conventional.monthlyInstallment.toFixed(2),
+          insurance_premium: conventional.insurancePremium.toFixed(2),
           tdp_addm: conventional.tdpAddm.toFixed(2),
         },
         syariah: {
@@ -122,6 +127,7 @@ export async function POST(
           locked_margin_amount: syariah.lockedMarginAmount.toFixed(2),
           akad_price: syariah.akadPrice.toFixed(2),
           monthly_installment: syariah.monthlyInstallment.toFixed(2),
+          takaful_premium: syariah.takafulPremium.toFixed(2),
           tdp_syariah: syariah.tdpSyariah.toFixed(2),
         },
         // owner_profit_summary HANYA untuk role OWNER (zero leak ke SALES!)
@@ -139,6 +145,7 @@ export async function POST(
                   conventional.profitWithoutRefund.toFixed(2),
                 conventional_passes_no_refund_guardrail:
                   conventional.passesNoRefundGuardrail,
+                conventional_is_above_hard_floor: conventional.isAboveHardFloor,
                 syariah_dealer_refund_gross: '0.00',
                 syariah_net_profit: syariah.netProfit.toFixed(2),
               },

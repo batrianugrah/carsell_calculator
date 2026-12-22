@@ -128,7 +128,7 @@ describe('predictor.ts — Forward Deal Predictor (4 Skenario)', () => {
         dpPct: '20',
         annualFlatRatePct: '8.5',
         adminFee: '2500000',
-        insuranceFee: '4000000',
+        insuranceRatePct: '2.5',
         dealerRefundFixed: '2000000',
         dealerRefundPct: '5',
         maxOtrDiscountPct: '50',
@@ -175,74 +175,127 @@ describe('predictor.ts — Forward Deal Predictor (4 Skenario)', () => {
   });
 });
 
-describe('financing.ts — Kredit Konvensional & Syariah (Murabahah)', () => {
-  it('menghitung Kredit Konvensional closed-form dengan guardrail tanpa refund', () => {
-    const result = calculateConventionalFinancing({
-      cashPrice: '146500000',
-      totalHpp: '139000000',
-      isPkp: false,
-      tenorMonths: 48,
-      dpPct: '20',
-      annualFlatRatePct: '8.5',
-      adminFee: '2500000',
-      insuranceFee: '4000000',
-      dealerRefundFixed: '2000000',
-      dealerRefundPct: '5',
-      maxOtrDiscountPct: '50',
-      salesCommission: '1000000',
-      agingBonus: '0',
-    });
+describe('predictor.ts — tabel acuan docs §4 (ceil_s per lapis)', () => {
+  const table = [
+    { isPkp: false, net: ['144500000', '146500000', '150500000'], listing: ['150000000', '152000000', '156000000'], profit: ['5500000', '7500000', '11500000'] },
+    { isPkp: true, net: ['146000000', '148500000', '152500000'], listing: ['151500000', '154000000', '158000000'], profit: ['5394000', '7866500', '11822500'] },
+  ];
 
-    // Verifikasi closed-form:
-    // numerator = 146.500.000 - 0.5 * 2.000.000 = 145.500.000
-    // denom = 1 + 0.5 * 0.05 * 0.8 = 1.02
-    // OTR* = 145.500.000 / 1.02 = 142.647.058,82 -> ceil_500k = 143.000.000
-    assert.equal(result.otrPrice.toFixed(0), '143000000');
-    assert.equal(result.dpAmount.toFixed(0), '28600000');
-    assert.equal(result.principalLoan.toFixed(0), '114400000');
-    // Refund = 2.000.000 + 5% * 114.400.000 = 7.720.000
-    assert.equal(result.dealerRefundGross.toFixed(0), '7720000');
-    // Bunga 4 thn @8,5% = 114.400.000 * 0.085 * 4 = 38.896.000
-    assert.equal(result.totalInterest.toFixed(0), '38896000');
-    // Angsuran = ceil_1000((114.400.000 + 38.896.000) / 48) = ceil_1000(3.193.666,67) = 3.194.000
-    assert.equal(result.monthlyInstallment.toFixed(0), '3194000');
-    // TDP ADDM = 28.600.000 + 3.194.000 + 2.500.000 + 4.000.000 = 38.294.000
-    assert.equal(result.tdpAddm.toFixed(0), '38294000');
-    assert.equal(result.passesNoRefundGuardrail, true);
-    assert.equal(
-      result.netProfit.equals(
-        new Decimal('143000000')
-          .minus('139000000')
-          .plus('7720000')
-          .minus('1000000')
-      ),
-      true
-    );
+  for (const row of table) {
+    it(`cocok dengan tabel §4 untuk ${row.isPkp ? 'PKP 1,1%' : 'Non-PKP'}`, () => {
+      const prediction = predictForwardDeal({
+        candidateBuyingPrice: '130000000',
+        estimatedRecondCost: '5000000',
+        estimatedTaxDocCost: '1500000',
+        estimatedBrokerFee: '1000000',
+        targetHoldingDays: 30,
+        dailyHoldingRate: '50000',
+        marketListingRef: '155000000',
+        isPkp: row.isPkp,
+      });
+      for (let i = 0; i < 3; i += 1) {
+        const scenario = prediction.scenarios[i]!;
+        assert.equal(scenario.netPrice.toFixed(0), row.net[i]);
+        assert.equal(scenario.listingPrice.toFixed(0), row.listing[i]);
+        assert.equal(scenario.projectedNetProfit.toFixed(0), row.profit[i]);
+      }
+      // Skenario kredit memakai harga cash = Harga Iklan Optimal.
+      assert.equal(
+        prediction.scenarios[3]!.financingDetail!.cashPrice.toFixed(0),
+        row.listing[1]
+      );
+    });
+  }
+
+  it('hard floor & clearance PKP 1,1% sesuai §4', () => {
+    const pkp = calculateFourLayerPricing({ totalHpp: '139000000', isPkp: true });
+    assert.equal(pkp.hardFloorPrice.toFixed(0), '141000000');
+    assert.equal(pkp.clearancePrice.toFixed(0), '142000000');
+  });
+});
+
+describe('financing.ts — Kredit Konvensional & Syariah (input baku docs §5–§6)', () => {
+  const conventionalBase = {
+    cashPrice: '152000000',
+    totalHpp: '139000000',
+    tenorMonths: 36,
+    dpPct: '25',
+    annualFlatRatePct: '6.5',
+    adminFee: '2500000',
+    insuranceRatePct: '2.5',
+    dealerRefundFixed: '1000000',
+    dealerRefundPct: '5',
+    maxOtrDiscountPct: '50',
+    salesCommission: '1000000',
+    agingBonus: '0',
+  };
+
+  it('Kredit Konvensional Non-PKP sesuai tabel §5', () => {
+    const r = calculateConventionalFinancing({ ...conventionalBase, isPkp: false });
+    assert.equal(r.otrPriceRaw.toFixed(2), '148711656.44');
+    assert.equal(r.otrPrice.toFixed(0), '149000000');
+    assert.equal(r.dpAmount.toFixed(0), '37250000');
+    assert.equal(r.principalLoan.toFixed(0), '111750000');
+    assert.equal(r.dealerRefundGross.toFixed(0), '6587500');
+    assert.equal(r.totalInterest.toFixed(0), '21791250');
+    assert.equal(r.monthlyInstallment.toFixed(0), '3710000');
+    assert.equal(r.insurancePremium.toFixed(0), '3725000');
+    assert.equal(r.tdpAddm.toFixed(0), '47185000');
+    assert.equal(r.netProfit.toFixed(0), '15587500');
+    assert.equal(r.profitWithoutRefund.toFixed(0), '9000000');
+    assert.equal(r.minProfitWithoutRefund.toFixed(0), '1490000');
+    assert.equal(r.passesNoRefundGuardrail, true);
+    assert.equal(r.isAboveHardFloor, true);
   });
 
-  it('menjamin aturan anti-double pricing pada Kredit Syariah (Murabahah)', () => {
-    const result = calculateSyariahFinancing({
-      cashPrice: '146500000',
-      totalHpp: '139000000',
-      isPkp: false,
-      tenorMonths: 48,
-      dpPct: '25',
-      annualEquivalentMarginPct: '7.5',
-      adminFee: '1500000',
-      takafulFee: '3000000',
-      salesCommission: '1000000',
-    });
+  it('Kredit Konvensional PKP 1,1% sesuai tabel §5', () => {
+    const r = calculateConventionalFinancing({ ...conventionalBase, isPkp: true });
+    assert.equal(r.ppnAmount.toFixed(0), '1639000');
+    assert.equal(r.netProfit.toFixed(0), '13948500');
+    assert.equal(r.profitWithoutRefund.toFixed(0), '7361000');
+    assert.equal(r.passesNoRefundGuardrail, true);
+  });
 
-    assert.equal(result.dealPrice.equals(result.cashPrice), true);
-    assert.equal(result.dealerRefundGross.toFixed(0), '0');
-    assert.equal(result.otrDiscountRatio.toFixed(0), '0');
-    assert.equal(result.dpAmount.toFixed(0), '36625000');
-    assert.equal(result.financingPrincipal.toFixed(0), '109875000');
-    // M_total = 109.875.000 * 0.075 * 4 = 32.962.500
-    assert.equal(result.lockedMarginAmount.toFixed(0), '32962500');
-    // P_akad = 146.500.000 + 32.962.500 = 179.462.500
-    assert.equal(result.akadPrice.toFixed(0), '179462500');
-    assert.equal(result.netProfit.toFixed(0), '6500000');
+  it('guardrail GAGAL bila laba tanpa refund < 1% OTR walau OTR di atas hard floor', () => {
+    // OTR 140jt >= hard floor 139jt, tapi laba tanpa refund = 140 - 139 - 1 (komisi) = 0.
+    const r = calculateConventionalFinancing({
+      ...conventionalBase,
+      cashPrice: '140000000',
+      maxOtrDiscountPct: '0',
+      isPkp: false,
+    });
+    assert.equal(r.otrPrice.toFixed(0), '140000000');
+    assert.equal(r.isAboveHardFloor, true);
+    assert.equal(r.profitWithoutRefund.toFixed(0), '0');
+    assert.equal(r.passesNoRefundGuardrail, false);
+  });
+
+  it('Kredit Syariah sesuai tabel §6 dan anti-double pricing', () => {
+    const base = {
+      cashPrice: '152000000',
+      totalHpp: '139000000',
+      tenorMonths: 36,
+      dpPct: '30',
+      annualEquivalentMarginPct: '7',
+      adminFee: '2500000',
+      takafulRatePct: '2.5',
+      salesCommission: '1000000',
+    };
+    const r = calculateSyariahFinancing({ ...base, isPkp: false });
+    assert.equal(r.dealPrice.equals(r.cashPrice), true);
+    assert.equal(r.dealerRefundGross.toFixed(0), '0');
+    assert.equal(r.otrDiscountRatio.toFixed(0), '0');
+    assert.equal(r.dpAmount.toFixed(0), '45600000');
+    assert.equal(r.financingPrincipal.toFixed(0), '106400000');
+    assert.equal(r.lockedMarginAmount.toFixed(0), '22344000');
+    assert.equal(r.akadPrice.toFixed(0), '174344000');
+    assert.equal(r.monthlyInstallment.toFixed(0), '3577000');
+    assert.equal(r.takafulPremium.toFixed(0), '3800000');
+    assert.equal(r.tdpSyariah.toFixed(0), '51900000');
+    assert.equal(r.netProfit.toFixed(0), '12000000');
+
+    const pkp = calculateSyariahFinancing({ ...base, isPkp: true });
+    assert.equal(pkp.netProfit.toFixed(0), '10328000');
   });
 });
 
