@@ -25,9 +25,10 @@ Error:
 | `POST` | `/api/v1/vehicles/[id]/simulate-payment` | Semua | Simulasi Cash, Kredit Konvensional, Syariah (`owner_profit_summary` khusus `OWNER`). |
 | `POST` | `/api/v1/negotiations` | `SALES`, `OWNER` | `>= target_net_price` → `AUTO_APPROVED` (201); `<` → `PENDING` (202). |
 | `POST` | `/api/v1/negotiations/[id]/decision` | `OWNER` | Wajib header `Idempotency-Key`. Approve/reject diskon. |
-| `POST` | `/api/v1/transactions/book` | `SALES`, `ADMIN_OPS`, `OWNER` | Kunci status `BOOKED`. |
-| `POST` | `/api/v1/transactions/[id]/settle` | `ADMIN_OPS`, `OWNER` | Finalisasi `SOLD` + snapshot laba immutable. |
-| `POST` | `/api/v1/transactions/[id]/cancel` | `ADMIN_OPS`, `OWNER` | Kembali `READY`; booking hangus ke `misc_income_entries`. |
+| `GET` | `/api/v1/transactions` | `SALES`, `ADMIN_OPS`, `OWNER` | Daftar transaksi (`?status=`). `SALES` hanya transaksi miliknya, tanpa HPP/refund/komisi/laba. |
+| `POST` | `/api/v1/transactions/book` | `SALES`, `ADMIN_OPS`, `OWNER` | RPC `book_vehicle_atomic`. Unit wajib `READY`. Harga < `target_net_price` wajib `negotiation_id` berstatus `AUTO_APPROVED`/`APPROVED` (kecuali `OWNER`). |
+| `POST` | `/api/v1/transactions/[id]/settle` | `ADMIN_OPS`, `OWNER` | RPC `settle_transaction_atomic`. Finalisasi `SOLD` + snapshot laba immutable (trigger menolak UPDATE/DELETE transaksi final). |
+| `POST` | `/api/v1/transactions/[id]/cancel` | `ADMIN_OPS`, `OWNER` | RPC `cancel_booking_atomic`. Kembali `READY`; booking hangus ke `misc_income_entries` (pengembalian uang booking khusus `OWNER`). |
 | `POST` | `/api/v1/transactions/trade-in` | `ADMIN_OPS`, `OWNER` | Wajib `Idempotency-Key` (+ hash SHA-256 body sebagai `p_request_hash`). Memanggil RPC `execute_trade_in_atomic` via admin client. Over-allowance & harga di bawah `hard_floor_price` hanya bisa dieksekusi `OWNER`. Unit A `BOOKED` wajib menyertakan `booking_transaction_id`. |
 | `GET` | `/api/v1/public/units/[qr_slug]` | Publik | Data mikro QR unit & increment `qr_scan_count`. |
 

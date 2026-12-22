@@ -2,7 +2,7 @@
 
 ## 1. Setup Supabase (`ap-southeast-1` Singapore)
 
-Jalankan **6 file migrasi** berikut secara berurutan di **Supabase SQL Editor** (004–006 WAJIB — perbaikan keamanan RLS negosiasi, rotasi snapshot harga, RPC trade-in yang dipanggil aplikasi, dan GRANT tabel untuk role API; tanpa 006 semua API gagal `42501 permission denied`):
+Jalankan **7 file migrasi** berikut secara berurutan di **Supabase SQL Editor** (004–006 WAJIB — perbaikan keamanan RLS negosiasi, rotasi snapshot harga, RPC trade-in yang dipanggil aplikasi, dan GRANT tabel untuk role API; tanpa 006 semua API gagal `42501 permission denied`):
 
 1. `supabase/migrations/20261222000001_initial_schema.sql`
 2. `supabase/migrations/20261222000002_rls_and_storage.sql`
@@ -10,6 +10,7 @@ Jalankan **6 file migrasi** berikut secara berurutan di **Supabase SQL Editor** 
 4. `supabase/migrations/20261222000004_review_fixes.sql`
 5. `supabase/migrations/20261222000005_trade_in_booking_and_overallowance.sql`
 6. `supabase/migrations/20261222000006_api_role_grants.sql`
+7. `supabase/migrations/20261222000007_sales_transaction_lifecycle.sql` (booking / settle / cancel)
 
 Verifikasi cepat setelah migrasi (SQL Editor):
 

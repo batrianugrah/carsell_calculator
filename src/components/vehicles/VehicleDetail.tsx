@@ -13,6 +13,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { formatDateID, formatIDR, formatPercent } from '@/lib/format';
+import { BookingPanel } from '@/components/transactions/BookingPanel';
 import type { UserRole } from '@/types/database';
 
 type TabKey = 'pricing' | 'simulator' | 'expenses' | 'marketing';
@@ -306,6 +307,16 @@ export function VehicleDetail({ vehicleId }: { vehicleId: string }) {
           <span>{feedback.text}</span>
         </div>
       )}
+
+      <BookingPanel
+        key={`${vehicle.status}-${data.current_pricing?.listing_price ?? ''}`}
+        vehicleId={vehicle.id}
+        vehicleStatus={vehicle.status}
+        role={role}
+        listingPrice={data.current_pricing?.listing_price ?? null}
+        minNegoPrice={data.current_pricing?.min_autonomous_nego_price ?? null}
+        onBooked={() => void loadDetail()}
+      />
 
       {/* Tabs */}
       <nav className="mb-6 flex flex-wrap gap-2 border-b border-slate-200 pb-2">
