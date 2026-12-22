@@ -13,6 +13,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { formatDateID, formatIDR, formatPercent } from '@/lib/format';
+import { NegotiationPanel } from '@/components/negotiations/NegotiationPanel';
 import { BookingPanel } from '@/components/transactions/BookingPanel';
 import type { UserRole } from '@/types/database';
 
@@ -307,6 +308,8 @@ export function VehicleDetail({ vehicleId }: { vehicleId: string }) {
           <span>{feedback.text}</span>
         </div>
       )}
+
+      <NegotiationPanel vehicleId={vehicle.id} vehicleStatus={vehicle.status} role={role} />
 
       <BookingPanel
         key={`${vehicle.status}-${data.current_pricing?.listing_price ?? ''}`}

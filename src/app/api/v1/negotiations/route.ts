@@ -4,7 +4,52 @@ import { requireRole } from '@/lib/auth/guard';
 import { isSalesRole } from '@/lib/auth/masking';
 import { toDecimal } from '@/lib/pricing/engine';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { listNegotiationsQuerySchema } from '@/lib/validations/settings';
 import { createNegotiationSchema } from '@/lib/validations/transactions';
+
+const MAX_NEGOTIATION_ROWS = 200;
+
+const OWNER_NEGOTIATION_COLUMNS =
+  'id, status, customer_name, customer_phone, offered_price, payment_method, target_net_price_snapshot, hard_floor_price_snapshot, decision_note, decided_at, expires_at, created_at, requester:users!negotiation_approvals_requested_by_fkey(full_name), vehicle:vehicles(id, stock_code, brand, model, year)';
+
+// SALES: tanpa snapshot target net & hard floor (guardrail #2).
+const SALES_NEGOTIATION_COLUMNS =
+  'id, status, customer_name, customer_phone, offered_price, payment_method, decision_note, decided_at, expires_at, created_at, vehicle:vehicles(id, stock_code, brand, model, year)';
+
+/** GET /api/v1/negotiations — OWNER: semua; SALES: pengajuan miliknya (DTO terfilter). */
+export async function GET(request: NextRequest) {
+  try {
+    const user = await requireRole(['SALES', 'OWNER']);
+    const query = listNegotiationsQuerySchema.parse(
+      Object.fromEntries(request.nextUrl.searchParams)
+    );
+    const isSales = isSalesRole(user.role);
+
+    let builder = createAdminClient()
+      .from('negotiation_approvals')
+      .select(isSales ? SALES_NEGOTIATION_COLUMNS : OWNER_NEGOTIATION_COLUMNS)
+      .order('created_at', { ascending: false })
+      .limit(MAX_NEGOTIATION_ROWS);
+
+    if (query.status) {
+      builder = builder.eq('status', query.status);
+    }
+    if (isSales) {
+      builder = builder.eq('requested_by', user.id);
+    }
+
+    const { data, error } = await builder;
+    if (error) {
+      throw error;
+    }
+
+    return apiSuccess(data ?? [], 'Daftar negosiasi berhasil dimuat.', {
+      meta: { role: user.role, count: data?.length ?? 0 },
+    });
+  } catch (error) {
+    return handleRouteError(error);
+  }
+}
 
 export async function POST(request: NextRequest) {
   try {

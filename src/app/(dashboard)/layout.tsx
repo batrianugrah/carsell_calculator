@@ -15,8 +15,9 @@ const ROLE_LABELS: Record<UserRole, string> = {
 const NAV_ITEMS: Array<{ href: string; label: string; roles: readonly UserRole[] }> = [
   { href: '/predictor', label: 'Forward Deal Predictor', roles: ['OWNER', 'APPRAISER'] },
   { href: '/vehicles', label: 'Inventori', roles: USER_ROLES },
+  { href: '/negotiations', label: 'Negosiasi', roles: ['SALES', 'OWNER'] },
   { href: '/transactions', label: 'Transaksi', roles: ['SALES', 'ADMIN_OPS', 'OWNER'] },
-  { href: '/settings/users', label: 'Pengguna', roles: ['OWNER'] },
+  { href: '/settings', label: 'Pengaturan', roles: ['OWNER', 'APPRAISER', 'ADMIN_OPS'] },
   { href: '/account', label: 'Akun Saya', roles: USER_ROLES },
 ];
 
