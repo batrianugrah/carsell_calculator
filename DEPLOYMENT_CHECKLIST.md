@@ -2,13 +2,14 @@
 
 ## 1. Setup Supabase (`ap-southeast-1` Singapore)
 
-Jalankan **5 file migrasi** berikut secara berurutan di **Supabase SQL Editor** (004 & 005 WAJIB — berisi perbaikan keamanan RLS negosiasi, rotasi snapshot harga, dan RPC trade-in yang dipanggil aplikasi):
+Jalankan **6 file migrasi** berikut secara berurutan di **Supabase SQL Editor** (004–006 WAJIB — perbaikan keamanan RLS negosiasi, rotasi snapshot harga, RPC trade-in yang dipanggil aplikasi, dan GRANT tabel untuk role API; tanpa 006 semua API gagal `42501 permission denied`):
 
 1. `supabase/migrations/20261222000001_initial_schema.sql`
 2. `supabase/migrations/20261222000002_rls_and_storage.sql`
 3. `supabase/migrations/20261222000003_execute_trade_in_atomic.sql`
 4. `supabase/migrations/20261222000004_review_fixes.sql`
 5. `supabase/migrations/20261222000005_trade_in_booking_and_overallowance.sql`
+6. `supabase/migrations/20261222000006_api_role_grants.sql`
 
 Verifikasi cepat setelah migrasi (SQL Editor):
 
@@ -17,6 +18,8 @@ Verifikasi cepat setelah migrasi (SQL Editor):
 SELECT pronargs FROM pg_proc WHERE proname = 'execute_trade_in_atomic';
 -- harus ada 2 trigger
 SELECT tgname FROM pg_trigger WHERE tgname IN ('trg_negotiations_enforce_insert', 'trg_pricing_snapshots_rotate_current');
+-- harus true (migrasi 006)
+SELECT has_table_privilege('service_role', 'public.vehicles', 'SELECT');
 ```
 
 Pastikan:
