@@ -9,6 +9,14 @@ import {
   toDecimal,
 } from './engine';
 
+/** Guardrail Kredit Konvensional: laba tanpa refund minimal 1% dari P_OTR. */
+export const NO_REFUND_GUARDRAIL_RATE = new Decimal('0.01');
+
+/** PPN, premi, dan takaful dibulatkan ke Rupiah penuh (ROUND_HALF_UP). */
+function roundRupiah(value: Decimal): Decimal {
+  return value.toDecimalPlaces(0, Decimal.ROUND_HALF_UP);
+}
+
 export interface ConventionalFinancingInput {
   /** Harga jual pokok/cash yang ingin dijaga (P_cash) */
   cashPrice: DecimalInput;
@@ -23,8 +31,8 @@ export interface ConventionalFinancingInput {
   annualFlatRatePct: DecimalInput;
   /** Biaya admin leasing (Rp) */
   adminFee?: DecimalInput;
-  /** Biaya premi asuransi (Rp) */
-  insuranceFee?: DecimalInput;
+  /** Tarif premi asuransi dalam persen dari P_OTR (mis. 2.5 untuk 2,5%) */
+  insuranceRatePct?: DecimalInput;
   /** Refund tetap dari leasing (R_fix) */
   dealerRefundFixed?: DecimalInput;
   /** Refund persentase dari Pokok Hutang (R_pct, mis. 5 untuk 5%) */
@@ -50,6 +58,7 @@ export interface ConventionalFinancingResult {
   principalLoan: Decimal;
   totalInterest: Decimal;
   monthlyInstallment: Decimal;
+  insurancePremium: Decimal;
   tdpAddm: Decimal;
   ppnRate: Decimal;
   ppnAmount: Decimal;
@@ -59,9 +68,15 @@ export interface ConventionalFinancingResult {
   netProfit: Decimal;
   /** Guardrail: laba bersih tanpa memperhitungkan dealer refund */
   profitWithoutRefund: Decimal;
+  /** Laba tanpa refund sebagai persentase dari P_OTR */
   profitWithoutRefundPct: Decimal;
+  /** Batas minimum laba tanpa refund = 1% x P_OTR */
+  minProfitWithoutRefund: Decimal;
   hardFloorPrice: Decimal;
+  /** true jika laba tanpa refund >= 1% x P_OTR (docs §5) */
   passesNoRefundGuardrail: boolean;
+  /** true jika P_OTR >= hard floor (batas mutlak, termasuk untuk OWNER) */
+  isAboveHardFloor: boolean;
 }
 
 /**
@@ -83,7 +98,7 @@ export function calculateConventionalFinancing(
   const d = toDecimal(input.dpPct).div(100);
   const rFlat = toDecimal(input.annualFlatRatePct).div(100);
   const adminFee = toDecimal(input.adminFee ?? 0);
-  const insuranceFee = toDecimal(input.insuranceFee ?? 0);
+  const insuranceRate = toDecimal(input.insuranceRatePct ?? 0).div(100);
   const rFix = toDecimal(input.dealerRefundFixed ?? 0);
   const rPct = toDecimal(input.dealerRefundPct ?? 0).div(100);
   const alpha = toDecimal(input.maxOtrDiscountPct ?? 0).div(100);
@@ -121,8 +136,9 @@ export function calculateConventionalFinancing(
     installmentStep
   );
 
-  const tdpAddm = dpAmount.plus(monthlyInstallment).plus(adminFee).plus(insuranceFee);
-  const ppnAmount = otrPrice.mul(ppnRate);
+  const insurancePremium = roundRupiah(otrPrice.mul(insuranceRate));
+  const tdpAddm = dpAmount.plus(monthlyInstallment).plus(adminFee).plus(insurancePremium);
+  const ppnAmount = roundRupiah(otrPrice.mul(ppnRate));
 
   const netProfit = otrPrice
     .minus(ppnAmount)
@@ -132,17 +148,19 @@ export function calculateConventionalFinancing(
     .minus(agingBonus);
 
   const profitWithoutRefund = netProfit.minus(dealerRefundGross);
-  const profitWithoutRefundPct = totalHpp.gt(0)
-    ? profitWithoutRefund.div(totalHpp).mul(100)
+  const profitWithoutRefundPct = otrPrice.gt(0)
+    ? profitWithoutRefund.div(otrPrice).mul(100)
     : new Decimal(0);
 
   const hardFloorPrice = ceilToStep(
     totalHpp.div(new Decimal(1).minus(ppnRate)),
     roundingStep
   );
-  const minOnePercentProfit = totalHpp.mul(new Decimal('0.01'));
-  const passesNoRefundGuardrail =
-    profitWithoutRefund.gte(minOnePercentProfit) || otrPrice.gte(hardFloorPrice);
+  // Guardrail (docs §5): laba tanpa refund >= 1% x P_OTR. Hard floor adalah batas
+  // terpisah yang tidak boleh dilanggar siapa pun, bukan jalan pintas untuk lolos.
+  const minProfitWithoutRefund = otrPrice.mul(NO_REFUND_GUARDRAIL_RATE);
+  const passesNoRefundGuardrail = profitWithoutRefund.gte(minProfitWithoutRefund);
+  const isAboveHardFloor = otrPrice.gte(hardFloorPrice);
 
   return {
     schemeType: 'CONVENTIONAL',
@@ -153,6 +171,7 @@ export function calculateConventionalFinancing(
     principalLoan,
     totalInterest,
     monthlyInstallment,
+    insurancePremium,
     tdpAddm,
     ppnRate,
     ppnAmount,
@@ -162,8 +181,10 @@ export function calculateConventionalFinancing(
     netProfit,
     profitWithoutRefund,
     profitWithoutRefundPct,
+    minProfitWithoutRefund,
     hardFloorPrice,
     passesNoRefundGuardrail,
+    isAboveHardFloor,
   };
 }
 
@@ -180,8 +201,8 @@ export interface SyariahFinancingInput {
   annualEquivalentMarginPct: DecimalInput;
   /** Biaya administrasi */
   adminFee?: DecimalInput;
-  /** Premi takaful */
-  takafulFee?: DecimalInput;
+  /** Tarif takaful dalam persen dari P_pokok (mis. 2.5 untuk 2,5%) */
+  takafulRatePct?: DecimalInput;
   /** Komisi sales (Rp) */
   salesCommission?: DecimalInput;
   /** Bonus aging (Rp) */
@@ -206,6 +227,7 @@ export interface SyariahFinancingResult {
   /** P_akad = P_pokok + M_total */
   akadPrice: Decimal;
   monthlyInstallment: Decimal;
+  takafulPremium: Decimal;
   tdpSyariah: Decimal;
   ppnRate: Decimal;
   ppnAmount: Decimal;
@@ -234,7 +256,7 @@ export function calculateSyariahFinancing(
   const dSyariah = toDecimal(input.dpPct).div(100);
   const mEq = toDecimal(input.annualEquivalentMarginPct).div(100);
   const adminFee = toDecimal(input.adminFee ?? 0);
-  const takafulFee = toDecimal(input.takafulFee ?? 0);
+  const takafulRate = toDecimal(input.takafulRatePct ?? 0).div(100);
   const salesCommission = toDecimal(input.salesCommission ?? 0);
   const agingBonus = toDecimal(input.agingBonus ?? 0);
   const installmentStep = toDecimal(
@@ -255,8 +277,9 @@ export function calculateSyariahFinancing(
     financingPrincipal.plus(lockedMarginAmount).div(input.tenorMonths),
     installmentStep
   );
-  const tdpSyariah = dpAmount.plus(adminFee).plus(takafulFee);
-  const ppnAmount = cashPrice.mul(ppnRate);
+  const takafulPremium = roundRupiah(cashPrice.mul(takafulRate));
+  const tdpSyariah = dpAmount.plus(adminFee).plus(takafulPremium);
+  const ppnAmount = roundRupiah(cashPrice.mul(ppnRate));
 
   const netProfit = cashPrice
     .minus(ppnAmount)
@@ -275,6 +298,7 @@ export function calculateSyariahFinancing(
     lockedMarginAmount,
     akadPrice,
     monthlyInstallment,
+    takafulPremium,
     tdpSyariah,
     ppnRate,
     ppnAmount,

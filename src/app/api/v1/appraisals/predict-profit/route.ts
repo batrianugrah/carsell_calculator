@@ -90,7 +90,7 @@ export async function POST(request: NextRequest) {
             dpPct: parsed.conventional_credit.dp_pct,
             annualFlatRatePct: parsed.conventional_credit.annual_flat_rate_pct,
             adminFee: parsed.conventional_credit.admin_fee,
-            insuranceFee: parsed.conventional_credit.insurance_fee,
+            insuranceRatePct: parsed.conventional_credit.insurance_rate_pct,
             dealerRefundFixed: parsed.conventional_credit.dealer_refund_fixed,
             dealerRefundPct: parsed.conventional_credit.dealer_refund_pct,
             maxOtrDiscountPct: parsed.conventional_credit.max_otr_discount_pct,

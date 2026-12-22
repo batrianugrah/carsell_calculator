@@ -2,10 +2,10 @@ import crypto from 'node:crypto';
 import { NextRequest } from 'next/server';
 import { apiError, apiSuccess, handleRouteError } from '@/lib/api/response';
 import { requireRole } from '@/lib/auth/guard';
-import { resolvePpnRate } from '@/lib/pricing/engine';
 import { evaluateTradeIn } from '@/lib/pricing/trade-in';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { tradeInTransactionSchema } from '@/lib/validations/transactions';
+import type { ApiErrorCode } from '@/types/database';
 
 function buildQrSlug(brand: string, model: string, year: number): string {
   const base = `${brand}-${model}-${year}`
@@ -14,6 +14,49 @@ function buildQrSlug(brand: string, model: string, year: number): string {
     .replace(/(^-|-$)/g, '');
   const suffix = crypto.randomBytes(3).toString('hex');
   return `${base || 'unit'}-${suffix}`;
+}
+
+interface RpcErrorLike {
+  message: string;
+  details?: string | null;
+  code?: string;
+}
+
+/**
+ * Memetakan exception dari RPC execute_trade_in_atomic (migrasi 005) ke kode error API.
+ * DETAIL dari database sudah berbahasa Indonesia, jadi dipakai sebagai pesan bila ada.
+ */
+const RPC_ERROR_MAP: Array<{
+  match: string;
+  code: ApiErrorCode;
+  status: number;
+  message: string;
+}> = [
+  { match: 'VEHICLE_ALREADY_LOCKED', code: 'VEHICLE_ALREADY_LOCKED', status: 409, message: 'Unit A tidak dapat dijual pada status saat ini.' },
+  { match: 'TRADE_IN_OVERALLOWANCE', code: 'TRADE_IN_OVERALLOWANCE', status: 422, message: 'Over-allowance trade-in wajib dieksekusi oleh OWNER.' },
+  { match: 'MARGIN_BELOW_GUARDRAIL', code: 'MARGIN_BELOW_GUARDRAIL', status: 422, message: 'Harga deal Unit A di bawah hard floor; wajib dieksekusi OWNER.' },
+  { match: 'FORBIDDEN_FIELD_ACCESS', code: 'FORBIDDEN_FIELD_ACCESS', status: 403, message: 'Anda tidak memiliki hak untuk menjalankan trade-in.' },
+  { match: 'RESOURCE_NOT_FOUND', code: 'RESOURCE_NOT_FOUND', status: 404, message: 'Data yang dibutuhkan untuk trade-in tidak ditemukan.' },
+  { match: 'IDEMPOTENCY_KEY_REUSED', code: 'IDEMPOTENCY_KEY_REUSED', status: 409, message: 'Idempotency-Key sudah dipakai untuk permintaan lain.' },
+  { match: 'IDEMPOTENCY_IN_PROGRESS', code: 'IDEMPOTENCY_IN_PROGRESS', status: 409, message: 'Permintaan dengan Idempotency-Key ini sedang diproses.' },
+  { match: 'VALIDATION_ERROR', code: 'VALIDATION_ERROR', status: 422, message: 'Data trade-in tidak valid.' },
+];
+
+function mapRpcError(rpcError: RpcErrorLike) {
+  if (rpcError.code === '23505') {
+    return apiError(
+      'VALIDATION_ERROR',
+      'Kode stok atau QR Unit B sudah dipakai. Gunakan kode stok lain.',
+      409
+    );
+  }
+  const mapped = RPC_ERROR_MAP.find((entry) =>
+    rpcError.message.includes(entry.match)
+  );
+  if (!mapped) {
+    return null;
+  }
+  return apiError(mapped.code, rpcError.details || mapped.message, mapped.status);
 }
 
 export async function POST(request: NextRequest) {
@@ -32,6 +75,12 @@ export async function POST(request: NextRequest) {
     const rawBody = await request.json();
     const parsed = tradeInTransactionSchema.parse(rawBody);
 
+    // Hash payload tervalidasi: key yang sama dengan isi berbeda akan ditolak RPC.
+    const requestHash = crypto
+      .createHash('sha256')
+      .update(JSON.stringify(parsed))
+      .digest('hex');
+
     if (parsed.owner_approved_overallowance && user.role !== 'OWNER') {
       return apiError(
         'FORBIDDEN_FIELD_ACCESS',
@@ -42,9 +91,11 @@ export async function POST(request: NextRequest) {
 
     const adminDb = createAdminClient();
 
+    // HPP & status PKP hanya dipakai untuk pratinjau error di sini;
+    // RPC membaca ulang HPP & PPN langsung dari database.
     const { data: liveHppA, error: hppError } = await adminDb
       .from('v_vehicle_live_hpp')
-      .select('vehicle_id, live_total_hpp, is_pkp, ppn_rate')
+      .select('vehicle_id, live_total_hpp, is_pkp')
       .eq('vehicle_id', parsed.unit_a_vehicle_id)
       .maybeSingle();
 
@@ -61,7 +112,6 @@ export async function POST(request: NextRequest) {
     }
 
     const isPkp = Boolean(liveHppA.is_pkp);
-    const ppnRate = resolvePpnRate(isPkp);
 
     const evaluation = evaluateTradeIn({
       dealPriceA: parsed.deal_price_a,
@@ -104,21 +154,20 @@ export async function POST(request: NextRequest) {
       parsed.unit_b.year
     );
 
+    // Signature RPC sesuai migrasi 20261222000005.
     const { data: rpcResult, error: rpcError } = await adminDb.rpc(
       'execute_trade_in_atomic',
       {
         p_idempotency_key: idempotencyKey,
+        p_request_hash: requestHash,
         p_actor_user_id: user.id,
-        p_actor_role: user.role,
         p_unit_a_vehicle_id: parsed.unit_a_vehicle_id,
         p_customer_name: parsed.customer_name,
         p_customer_phone: parsed.customer_phone ?? null,
         p_payment_method: parsed.payment_method,
         p_deal_price_a: parsed.deal_price_a,
-        p_ppn_rate: ppnRate.toFixed(4),
         p_sales_commission: parsed.sales_commission,
         p_aging_bonus: parsed.aging_bonus,
-        p_snapshot_total_hpp_a: String(liveHppA.live_total_hpp),
         p_unit_b_stock_code: parsed.unit_b.stock_code,
         p_unit_b_brand: parsed.unit_b.brand,
         p_unit_b_model: parsed.unit_b.model,
@@ -137,23 +186,14 @@ export async function POST(request: NextRequest) {
             ? '0.00'
             : parsed.dealer_refund_gross,
         p_sales_user_id: parsed.sales_user_id ?? null,
+        p_booking_transaction_id: parsed.booking_transaction_id ?? null,
       }
     );
 
     if (rpcError) {
-      if (rpcError.message.includes('VEHICLE_ALREADY_LOCKED')) {
-        return apiError(
-          'VEHICLE_ALREADY_LOCKED',
-          'Unit A sudah berstatus SOLD atau CANCELLED.',
-          409
-        );
-      }
-      if (rpcError.message.includes('TRADE_IN_OVERALLOWANCE')) {
-        return apiError(
-          'TRADE_IN_OVERALLOWANCE',
-          'Over-allowance wajib disetujui OWNER.',
-          422
-        );
+      const mappedResponse = mapRpcError(rpcError);
+      if (mappedResponse) {
+        return mappedResponse;
       }
       throw rpcError;
     }

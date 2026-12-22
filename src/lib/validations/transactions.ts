@@ -59,6 +59,8 @@ export const tradeInTransactionSchema = z.object({
     risk_reserve_cost: nonNegativeAmountSchema.default('0'),
   }),
   owner_approved_overallowance: z.boolean().default(false),
+  /** Wajib bila Unit A berstatus BOOKED: booking aktif yang dikonversi menjadi trade-in. */
+  booking_transaction_id: z.string().uuid().optional().nullable(),
 });
 
 export type CreateNegotiationInput = z.infer<typeof createNegotiationSchema>;

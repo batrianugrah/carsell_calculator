@@ -49,7 +49,7 @@ Laba bersih skenario = $\text{Net} - (\text{Net} \times t_{\text{PPN}}) - \text{
 | Optimal (5,0%) | Rp146.500.000 / Rp152.000.000 / Rp7.500.000 | Rp148.500.000 / Rp154.000.000 / Rp7.866.500 |
 | Margin Tinggi (7,5%) | Rp150.500.000 / Rp156.000.000 / Rp11.500.000 | Rp152.500.000 / Rp158.000.000 / Rp11.822.500 |
 
-Hard Floor Non-PKP = Rp139.000.000; PKP = Rp141.000.000. Clearance Non-PKP = Rp140.500.000; PKP = Rp142.500.000.
+Hard Floor Non-PKP = Rp139.000.000; PKP = Rp141.000.000. Clearance Non-PKP = Rp140.500.000; PKP = Rp142.000.000 (139 jt / 0,979 = Rp141.981.614 → ceil).
 
 Skenario ke-4 (**Kredit Konvensional + Refund**) memakai harga cash = Harga Iklan Optimal dan rumus §5.
 

@@ -17,6 +17,8 @@ export type ApiErrorCode =
   | 'COST_OVERRUN_ACK_REQUIRED'
   | 'VALIDATION_ERROR'
   | 'IDEMPOTENCY_KEY_REQUIRED'
+  | 'IDEMPOTENCY_KEY_REUSED'
+  | 'IDEMPOTENCY_IN_PROGRESS'
   | 'INTERNAL_SERVER_ERROR';
 
 export interface ApiSuccessResponse<T> {
